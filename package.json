@@ -1,0 +1,35 @@
+{
+  "name": "@rolginroman/paseo-cow-worktrees",
+  "version": "0.1.0",
+  "description": "Register a Paseo worktree manager that creates git worktrees via git-coworktree copy-on-write clones.",
+  "homepage": "https://github.com/rolginroman/paseo-cow-worktrees#readme",
+  "bugs": "https://github.com/rolginroman/paseo-cow-worktrees/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rolginroman/paseo-cow-worktrees.git"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "README.md",
+    "index.server.ts",
+    "server/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "lint": "oxlint --deny-warnings",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.18.2",
+    "@tsconfig/strictest": "2.0.9",
+    "@types/node": "^24",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "pnpm@12.3.4"
+}

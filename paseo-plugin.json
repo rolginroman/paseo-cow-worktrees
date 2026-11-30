@@ -1,0 +1,8 @@
+{
+  "id": "cow-worktrees",
+  "name": "Copy-on-write worktrees",
+  "description": "Register a Paseo worktree manager that creates git worktrees via git-coworktree copy-on-write clones.",
+  "requirements": {
+    "paseo": ">=0.17.0"
+  }
+}
