@@ -29,16 +29,20 @@ export async function branchCheckedOutElsewhere(
   return false;
 }
 
-export async function cleanupCreated(
+/** A local branch's tip and the worktree that has it checked out; null when there is no such branch. */
+export async function readBranch(
   repoRoot: string,
-  worktreePath: string,
-  branch: string | null,
-): Promise<void> {
-  await execCommand("git", ["worktree", "unlock", worktreePath], { cwd: repoRoot }).catch(() => {});
-  await execCommand("git", ["worktree", "remove", "--force", worktreePath], {
-    cwd: repoRoot,
-  }).catch(() => {});
-  if (branch) {
-    await execCommand("git", ["branch", "-D", "--", branch], { cwd: repoRoot }).catch(() => {});
+  branch: string,
+): Promise<{ tip: string; worktree: string | null } | null> {
+  const ref = `refs/heads/${branch}`;
+  const { stdout } = await execCommand(
+    "git",
+    ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(worktreepath)", ref],
+    { cwd: repoRoot },
+  );
+  for (const line of stdout.split(/\r?\n/)) {
+    const [name, tip, worktree] = line.split("\t");
+    if (name === ref && tip) return { tip, worktree: worktree || null };
   }
+  return null;
 }

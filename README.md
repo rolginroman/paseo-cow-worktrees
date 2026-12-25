@@ -60,10 +60,10 @@ The manager runs from `sourceCheckout` (the workspace that spawned the worktree)
 - A branch-creating kind would use a local branch name that already exists
 - `checkout-branch` targets a branch already checked out in another worktree
 - `headSha` is missing for change-request / GitHub PR kinds
+- The request is **untrusted** (fork PRs): `git-coworktree` would copy the ignored files `.worktreeinclude` lists, which Paseo skips for untrusted worktrees
+- The request has a kind this version does not know, such as one a later Paseo adds
 
-**Untrusted** workspaces (fork PRs): Git hooks are disabled for the `git-coworktree` run via `GIT_CONFIG_*` entries that set `core.hooksPath` to `/dev/null`.
-
-**On failure** the plugin unlocks/removes the new worktree path and deletes a newly created branch when applicable, then rethrows.
+**On failure** the plugin removes nothing, since neither a path nor a branch shows which create made it: another create may hold the requested path, or make the requested branch at the same commit. It rethrows the error with what it left in place: the path, if it exists, and for a kind that creates a branch, that branch with its commit and the worktree that has it checked out, if any. Besides another create's work, these can hold what `git-coworktree` itself leaves: a worktree still locked as `initializing` (a failure to locate the new worktree that was not a signal, or a hard kill), a worktree whose `post-checkout` hook failed (kept, as Git keeps it), a directory that no worktree registers (when removing its admin folder succeeded and removing the directory did not), or the branch its `-b` made, which it does not roll back. Check `git worktree list --porcelain` before removing either, and check the branch before retrying with the same branch name.
 
 ## Limits
 
@@ -115,7 +115,7 @@ for a, b in (line.split() for line in sys.stdin):
 
 **Why git-coworktree**
 
-- It reads the same `.worktreeinclude` file Paseo uses, runs from the source checkout rather than a template worktree, and runs `post-checkout` like plain git so hooks behave the same and the plugin can disable them for untrusted work.
+- It reads the same `.worktreeinclude` file Paseo uses, runs from the source checkout rather than a template worktree, and runs `post-checkout` like plain git, so hooks behave the same.
 
 ## Links
 

@@ -1,3 +1,4 @@
+import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   execCommand,
@@ -7,15 +8,9 @@ import {
 } from "@getpaseo/plugin/server";
 import { buildArgs, createsLocalBranch } from "./args.ts";
 import { resolveBin } from "./bin.ts";
-import { branchCheckedOutElsewhere, cleanupCreated, hasLocalBranch } from "./git.ts";
+import { branchCheckedOutElsewhere, hasLocalBranch, readBranch } from "./git.ts";
 
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-
-const HOOK_SUPPRESS_ENV: Record<string, string> = {
-  GIT_CONFIG_COUNT: "1",
-  GIT_CONFIG_KEY_0: "core.hooksPath",
-  GIT_CONFIG_VALUE_0: "/dev/null",
-};
 
 export interface GitCoworktree {
   readonly bin: string | null;
@@ -37,6 +32,10 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
         );
         return undefined;
       }
+
+      // git-coworktree copies the ignored files that the source's .worktreeinclude lists, which
+      // Paseo skips for an untrusted worktree: decline, so that Paseo creates it on its own path.
+      if (request.untrusted) return undefined;
 
       const args = buildArgs(request);
       if (!args) return undefined;
@@ -61,20 +60,59 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
           cwd: request.sourceCheckout,
           signal,
           maxBuffer: MAX_OUTPUT_BYTES,
-          ...(request.untrusted
-            ? { env: { ...env, ...HOOK_SUPPRESS_ENV } as Record<string, string> }
-            : {}),
         });
         console.log(`git-coworktree create ok in ${Date.now() - started}ms: ${cmdLine}`);
         return { type: "created", path: resolvedPath };
       } catch (error) {
-        const branchToDelete = makesBranch ? request.branch : null;
-        await cleanupCreated(request.repoRoot, resolvedPath, branchToDelete);
-        const stderr = (error as { stderr?: string }).stderr?.trim();
-        throw new Error(stderr || (error instanceof Error ? error.message : String(error)), {
-          cause: error,
-        });
+        const stderr = stderrOf(error)?.trim();
+        const message = stderr || (error instanceof Error ? error.message : String(error));
+        const left = await describeLeftovers(request, resolvedPath, makesBranch).catch(
+          (readError: unknown) =>
+            `\ncow-worktrees could not check what the failed create left: ${String(readError)}`,
+        );
+        throw new Error(`${message}${left}`, { cause: error });
       }
     },
   };
+}
+
+/**
+ * After a failed create, names what is left at the requested path and branch, and removes nothing:
+ * git-coworktree removes the worktree it made on the failures it handles, and nothing shows which
+ * create made a path or branch of the requested name, since another may make the same branch at the
+ * same commit.
+ */
+async function describeLeftovers(
+  request: PluginWorktreeCreateInput,
+  resolvedPath: string,
+  makesBranch: boolean,
+): Promise<string> {
+  const left: string[] = [];
+  if (await pathExists(resolvedPath)) left.push(`path ${resolvedPath}`);
+  const branch = makesBranch ? await readBranch(request.repoRoot, request.branch) : null;
+  if (branch) {
+    const where = branch.worktree ? `checked out at ${branch.worktree}` : "checked out nowhere";
+    left.push(`branch ${request.branch} at ${branch.tip}, ${where}`);
+  }
+  if (left.length === 0) return "";
+  return (
+    `\ncow-worktrees removed nothing. Left in place: ${left.join("; ")}. They may be another` +
+    " create's, or what git-coworktree left: a worktree still locked as initializing, a worktree" +
+    " whose post-checkout hook failed, a directory no worktree registers, or the branch its -b" +
+    " made. Check `git worktree list --porcelain` before removing anything, and check the branch" +
+    " before retrying with the same branch name."
+  );
+}
+
+/** The stderr that execCommand's rejection carries, without asserting the error's type. */
+function stderrOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("stderr" in error)) return undefined;
+  return typeof error.stderr === "string" ? error.stderr : undefined;
+}
+
+function pathExists(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    () => false,
+  );
 }

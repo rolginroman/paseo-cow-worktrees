@@ -19,10 +19,10 @@ export function buildArgs(request: PluginWorktreeCreateInput): string[] | null {
     case "checkout-github-pr":
       if (!request.headSha) return null;
       return ["add", "-b", request.branch, "--no-track", worktreePath, request.headSha];
-    default: {
-      const _exhaustive: never = request;
-      return _exhaustive;
-    }
+    default:
+      // A kind newer than this plugin: decline, so Paseo creates the worktree itself.
+      request satisfies never;
+      return null;
   }
 }
 
@@ -34,9 +34,8 @@ export function createsLocalBranch(request: PluginWorktreeCreateInput): boolean 
       return true;
     case "checkout-branch":
       return false;
-    default: {
-      const _exhaustive: never = request;
-      return _exhaustive;
-    }
+    default:
+      request satisfies never;
+      return false;
   }
 }
