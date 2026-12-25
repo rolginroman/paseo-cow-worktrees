@@ -60,10 +60,10 @@ The manager runs from `sourceCheckout` (the workspace that spawned the worktree)
 - A branch-creating kind would use a local branch name that already exists
 - `checkout-branch` targets a branch already checked out in another worktree
 - `headSha` is missing for change-request / GitHub PR kinds
+- The request is **untrusted** (fork PRs): `git-coworktree` would copy the ignored files `.worktreeinclude` lists, which Paseo skips for untrusted worktrees
+- The request has a kind this version does not know, such as one a later Paseo adds
 
-**Untrusted** workspaces (fork PRs): Git hooks are disabled for the `git-coworktree` run via `GIT_CONFIG_*` entries that set `core.hooksPath` to `/dev/null`.
-
-**On failure** the plugin unlocks/removes the new worktree path and deletes a newly created branch when applicable, then rethrows.
+**On failure** the plugin removes no worktree, since whatever is at the requested path may be another create's. It deletes the requested branch only while that branch still points at the commit the create started it at and no worktree has it checked out (`git update-ref -d` with that commit as the old value), which is how a failed `git worktree add -b` leaves its own branch. It then rethrows the error, naming the path and branch it left in place. Besides another create's work, these can hold what `git-coworktree` itself leaves: a worktree still locked as `initializing` (a failure to locate the new worktree that was not a signal, or a hard kill), a worktree whose `post-checkout` hook failed (kept, as Git keeps it), a directory that no worktree registers (when removing its admin folder succeeded and removing the directory did not), or the branch its `-b` made, which it does not roll back. Check `git worktree list --porcelain` before removing either.
 
 ## Limits
 

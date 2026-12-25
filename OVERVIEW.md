@@ -14,7 +14,7 @@ Install `git-coworktree` on the machine running the Paseo daemon (for example vi
 
 ## Capabilities
 
-Handles worktree **create** for branch-off, checkout-branch, checkout-change-request, and checkout-github-pr flows. Declines when the tool is missing, when a new branch name already exists, when checking out a branch that is active in another worktree, or when a PR checkout has no resolved head SHA, so Paseo can use its default git path.
+Handles worktree **create** for branch-off, checkout-branch, checkout-change-request, and checkout-github-pr flows. Declines when the tool is missing, when a new branch name already exists, when checking out a branch that is active in another worktree, when a PR checkout has no resolved head SHA, when the worktree is untrusted, or when the request has a kind this version does not know, so Paseo can use its default git path.
 
 ## Settings
 
@@ -26,4 +26,4 @@ Reads the local git repository, worktree metadata, and optional `.worktreeinclud
 
 ## Limits
 
-Falls back to Paseo’s git worktree flow when the binary is missing, on name collisions, on unsupported filesystems, or when `git-coworktree` itself falls back. Creation can take a few hundred milliseconds longer than a plain git worktree. Untrusted checkouts disable repository hooks for the create command via git config environment variables. Remove and restore are not handled by this plugin.
+Falls back to Paseo’s git worktree flow when the binary is missing, on name collisions, on unsupported filesystems, or when `git-coworktree` itself falls back. Creation can take a few hundred milliseconds longer than a plain git worktree. Untrusted checkouts, such as fork pull requests, go to Paseo's own path, which copies no ignored files into them. A failed create removes no worktree and deletes only a branch that still points where the create started it and that no worktree has checked out; the error names what it left in place. Remove and restore are not handled by this plugin.
