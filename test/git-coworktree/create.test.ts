@@ -178,6 +178,7 @@ test("a failed create leaves another create's worktree, files, branch and lock a
   const root = mkdtempSync(join(tmpdir(), "cow-other-"));
   await initRepo(root);
   const wt = join(root, "wt-other");
+  const main = await git(root, "rev-parse", "main");
   // Another create takes the requested path and branch after the plugin's checks, then
   // git-coworktree fails.
   const failScript = script(
@@ -191,7 +192,12 @@ test("a failed create leaves another create's worktree, files, branch and lock a
     (err: unknown) => {
       assert.ok(err instanceof Error);
       assert.match(err.message, /err-msg/);
-      assert.match(err.message, /left in place: path .*wt-other, branch feature\/new\./);
+      assert.match(
+        err.message,
+        new RegExp(
+          `Left in place: path .*wt-other; branch feature/new at ${main}, checked out at .*wt-other\\.`,
+        ),
+      );
       return true;
     },
   );
@@ -208,14 +214,39 @@ test("a failed create keeps a branch of the requested name that points elsewhere
   const mod = createGitCoworktree({ ...process.env, GIT_COWORKTREE_BIN: failScript });
   await assert.rejects(
     () => mod.create(baseRequest(root, root, wt), { signal: new AbortController().signal }),
-    /left in place: branch feature\/new\./,
+    new RegExp(`Left in place: branch feature/new at ${elsewhere}, checked out nowhere\\.`),
   );
   assert.equal(await git(root, "rev-parse", "feature/new"), elsewhere);
 });
 
-test("a failed create deletes the branch it made and keeps the worktree it found", async () => {
+test("a failed create keeps a branch another caller made with the requested name at the same commit", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cow-same-"));
+  await initRepo(root);
+  const main = await git(root, "rev-parse", "main");
+  const wt = join(root, "wt-same");
+  // Another caller makes the requested branch at the commit this create starts it at, checks it
+  // out nowhere, then git-coworktree fails: nothing tells that branch from one this create made.
+  const failScript = script(root, "fail.sh", "git branch feature/new main\nexit 3\n");
+  const mod = createGitCoworktree({ ...process.env, GIT_COWORKTREE_BIN: failScript });
+  await assert.rejects(
+    () => mod.create(baseRequest(root, root, wt), { signal: new AbortController().signal }),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.match(
+        err.message,
+        new RegExp(`Left in place: branch feature/new at ${main}, checked out nowhere\\.`),
+      );
+      assert.match(err.message, /check the branch before retrying with the same branch name/);
+      return true;
+    },
+  );
+  assert.equal(await git(root, "rev-parse", "feature/new"), main);
+});
+
+test("a failed create keeps and reports the branch git made, and the worktree it found", async () => {
   const root = mkdtempSync(join(tmpdir(), "cow-own-"));
   await initRepo(root);
+  const main = await git(root, "rev-parse", "main");
   const wt = join(root, "wt-own");
   await execCommand("sh", ["-c", anotherCreate(wt, "other")], { cwd: root });
   // Plain git stands in for git-coworktree, whose add hands this failure to git: git makes the
@@ -227,10 +258,15 @@ test("a failed create deletes the branch it made and keeps the worktree it found
     (err: unknown) => {
       assert.ok(err instanceof Error);
       assert.match(err.message, /already exists/);
-      assert.match(err.message, /left in place: path .*wt-own\./);
+      assert.match(
+        err.message,
+        new RegExp(
+          `Left in place: path .*wt-own; branch feature/new at ${main}, checked out nowhere\\.`,
+        ),
+      );
       return true;
     },
   );
-  assert.equal(await git(root, "for-each-ref", "refs/heads/feature/new"), "");
+  assert.equal(await git(root, "rev-parse", "feature/new"), main);
   await assertAnotherCreateIntact(root, wt, "other");
 });

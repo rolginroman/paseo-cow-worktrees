@@ -26,21 +26,16 @@ export function buildArgs(request: PluginWorktreeCreateInput): string[] | null {
   }
 }
 
-/**
- * Where a kind that creates a local branch starts it; null for a kind that checks one out, and
- * for a change request without a head SHA, which buildArgs declines.
- */
-export function newBranchStart(request: PluginWorktreeCreateInput): string | null {
+export function createsLocalBranch(request: PluginWorktreeCreateInput): boolean {
   switch (request.kind) {
     case "branch-off":
-      return request.startPoint ?? request.baseRef;
     case "checkout-change-request":
     case "checkout-github-pr":
-      return request.headSha ?? null;
+      return true;
     case "checkout-branch":
-      return null;
+      return false;
     default:
       request satisfies never;
-      return null;
+      return false;
   }
 }

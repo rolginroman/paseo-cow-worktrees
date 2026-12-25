@@ -6,9 +6,9 @@ import {
   type PluginWorktreeCreateInput,
   type PluginWorktreeCreateResult,
 } from "@getpaseo/plugin/server";
-import { buildArgs, newBranchStart } from "./args.ts";
+import { buildArgs, createsLocalBranch } from "./args.ts";
 import { resolveBin } from "./bin.ts";
-import { branchCheckedOutElsewhere, deleteBranchAt, hasLocalBranch, resolveCommit } from "./git.ts";
+import { branchCheckedOutElsewhere, hasLocalBranch, readBranch } from "./git.ts";
 
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
@@ -42,11 +42,8 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
 
       const resolvedPath = resolve(request.path);
 
-      const branchStart = newBranchStart(request);
-      if (
-        branchStart !== null &&
-        (await hasLocalBranch(request.repoRoot, request.branch, signal))
-      ) {
+      const makesBranch = createsLocalBranch(request);
+      if (makesBranch && (await hasLocalBranch(request.repoRoot, request.branch, signal))) {
         return undefined;
       }
       if (
@@ -55,11 +52,6 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
       ) {
         return undefined;
       }
-      // The commit that a branch made by this create points at, so that a failure deletes no other.
-      const startCommit =
-        branchStart === null
-          ? null
-          : await resolveCommit(request.sourceCheckout, branchStart, signal);
 
       const started = Date.now();
       const cmdLine = `${bin} ${args.join(" ")}`;
@@ -74,14 +66,9 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
       } catch (error) {
         const stderr = stderrOf(error)?.trim();
         const message = stderr || (error instanceof Error ? error.message : String(error));
-        const left = await cleanUpFailedCreate(
-          request,
-          resolvedPath,
-          branchStart !== null,
-          startCommit,
-        ).catch(
-          (cleanupError: unknown) =>
-            `\ncow-worktrees could not check what the failed create left: ${String(cleanupError)}`,
+        const left = await describeLeftovers(request, resolvedPath, makesBranch).catch(
+          (readError: unknown) =>
+            `\ncow-worktrees could not check what the failed create left: ${String(readError)}`,
         );
         throw new Error(`${message}${left}`, { cause: error });
       }
@@ -90,33 +77,30 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
 }
 
 /**
- * After a failed create, deletes the branch this create made and names what is left at the
- * requested path and branch. It removes no worktree: git-coworktree removes the one it made on the
- * failures it handles, and whatever else is there may be another create's. It deletes the branch
- * only while it points at `startCommit` and no worktree has it checked out, as a failed
- * `git worktree add -b` leaves its own branch.
+ * After a failed create, names what is left at the requested path and branch, and removes nothing:
+ * git-coworktree removes the worktree it made on the failures it handles, and nothing shows which
+ * create made a path or branch of the requested name, since another may make the same branch at the
+ * same commit.
  */
-async function cleanUpFailedCreate(
+async function describeLeftovers(
   request: PluginWorktreeCreateInput,
   resolvedPath: string,
   makesBranch: boolean,
-  startCommit: string | null,
 ): Promise<string> {
   const left: string[] = [];
   if (await pathExists(resolvedPath)) left.push(`path ${resolvedPath}`);
-  if (makesBranch) {
-    const deleted =
-      startCommit !== null && (await deleteBranchAt(request.repoRoot, request.branch, startCommit));
-    if (!deleted && (await hasLocalBranch(request.repoRoot, request.branch))) {
-      left.push(`branch ${request.branch}`);
-    }
+  const branch = makesBranch ? await readBranch(request.repoRoot, request.branch) : null;
+  if (branch) {
+    const where = branch.worktree ? `checked out at ${branch.worktree}` : "checked out nowhere";
+    left.push(`branch ${request.branch} at ${branch.tip}, ${where}`);
   }
   if (left.length === 0) return "";
   return (
-    `\ncow-worktrees left in place: ${left.join(", ")}. They may be another create's, or what` +
-    " git-coworktree left: a worktree still locked as initializing, a worktree whose post-checkout" +
-    " hook failed, a directory no worktree registers, or the branch its -b made. Check" +
-    " `git worktree list --porcelain` before removing anything."
+    `\ncow-worktrees removed nothing. Left in place: ${left.join("; ")}. They may be another` +
+    " create's, or what git-coworktree left: a worktree still locked as initializing, a worktree" +
+    " whose post-checkout hook failed, a directory no worktree registers, or the branch its -b" +
+    " made. Check `git worktree list --porcelain` before removing anything, and check the branch" +
+    " before retrying with the same branch name."
   );
 }
 
