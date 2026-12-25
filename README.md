@@ -115,7 +115,7 @@ for a, b in (line.split() for line in sys.stdin):
 
 **Why git-coworktree**
 
-- It reads the same `.worktreeinclude` file Paseo uses, runs from the source checkout rather than a template worktree, and runs `post-checkout` like plain git so hooks behave the same and the plugin can disable them for untrusted work.
+- It reads the same `.worktreeinclude` file Paseo uses, runs from the source checkout rather than a template worktree, and runs `post-checkout` like plain git, so hooks behave the same.
 
 ## Links
 
