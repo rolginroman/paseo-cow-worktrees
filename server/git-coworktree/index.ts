@@ -72,7 +72,7 @@ export function createGitCoworktree(env: NodeJS.ProcessEnv = process.env): GitCo
         console.log(`git-coworktree create ok in ${Date.now() - started}ms: ${cmdLine}`);
         return { type: "created", path: resolvedPath };
       } catch (error) {
-        const stderr = (error as { stderr?: string }).stderr?.trim();
+        const stderr = stderrOf(error)?.trim();
         const message = stderr || (error instanceof Error ? error.message : String(error));
         const left = await cleanUpFailedCreate(
           request,
@@ -118,6 +118,12 @@ async function cleanUpFailedCreate(
     " hook failed, a directory no worktree registers, or the branch its -b made. Check" +
     " `git worktree list --porcelain` before removing anything."
   );
+}
+
+/** The stderr that execCommand's rejection carries, without asserting the error's type. */
+function stderrOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("stderr" in error)) return undefined;
+  return typeof error.stderr === "string" ? error.stderr : undefined;
 }
 
 function pathExists(path: string): Promise<boolean> {
